@@ -26,6 +26,10 @@ import { agentPersonInCompany } from "./agent-person-authz.js";
 import { assertCompanyAccess, getAccessibleResource, getActorInfo, hasCompanyAccess } from "./authz.js";
 import { badRequest, forbidden, unauthorized, unprocessable, unsupportedMediaType } from "../errors.js";
 import { getTelemetryClient } from "../telemetry.js";
+import {
+  assertNoAgentHostWorkspaceCommandMutation,
+  collectIssueWorkspaceCommandPaths,
+} from "./workspace-command-authz.js";
 import type { PluginWorkerManager } from "../services/plugin-worker-manager.js";
 
 /** Filters for the routine list; all are applied in the query, before any limit. */
@@ -791,6 +795,8 @@ export function routineRoutes(
     await assertBoardCanAssignTasks(req, routine.companyId);
     // Starting another agent's routine starts that agent's work, as an assignment does.
     await assertAgentCanAssign(req, routine, routine.assigneeAgentId === req.actor.agentId);
+    // NPG D-45: the run issue's workspace commands and environment are an operator choice.
+    assertNoAgentHostWorkspaceCommandMutation(req, collectIssueWorkspaceCommandPaths(req.body));
     const input = req.actor.type === "agent" ? { ...req.body, source: "manual" as const } : req.body;
     const run = await svc.runRoutine(routine.id, input, {
       agentId: req.actor.type === "agent" ? req.actor.agentId : null,

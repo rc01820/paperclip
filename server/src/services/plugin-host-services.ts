@@ -102,6 +102,7 @@ import {
   SANDBOX_STARTUP_SPAN_ATTRS,
 } from "@paperclipai/adapter-utils/acpx-engine/startup-timing";
 import { recordProviderPluginSpan, type ParsedTraceparent } from "../instrumentation.js";
+import { assertNoNpgPluginIssueRunConfig } from "../npg/run-config-guard.js";
 
 // ---------------------------------------------------------------------------
 // SSRF protection for plugin HTTP fetch
@@ -2164,6 +2165,7 @@ export function buildHostServices(
             : originKind,
         );
         if (issueInput.parentId) await requirePluginReadableIssue(issueInput.parentId, companyId);
+        assertNoNpgPluginIssueRunConfig(issueInput as unknown as Record<string, unknown>); // NPG D-45
         const sourceRunId = params.originRunId ?? actorRunId;
         if (sourceRunId) {
           const [sourceRun] = await db.select().from(heartbeatRuns)
@@ -2216,6 +2218,7 @@ export function buildHostServices(
         if (patch.originKind !== undefined) {
           patch.originKind = normalizePluginOriginKind(patch.originKind);
         }
+        assertNoNpgPluginIssueRunConfig(patch); // NPG D-45
         const updated = (await issues.update(params.issueId, {
           ...(patch as any),
           actorAgentId,

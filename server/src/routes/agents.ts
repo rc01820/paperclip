@@ -157,6 +157,7 @@ import {
   assertNoAgentHostWorkspaceCommandMutation,
   collectAgentAdapterWorkspaceCommandPaths,
 } from "./workspace-command-authz.js";
+import { collectNpgAgentProtectedPatchKeys } from "../npg/run-config-guard.js";
 import type { PluginWorkerManager } from "../services/plugin-worker-manager.js";
 import { environmentService } from "../services/environments.js";
 
@@ -3379,6 +3380,10 @@ export function agentRoutes(
       const companyId = req.params.companyId as string;
       let type = assertKnownAdapterType(req.params.type as string);
       await assertCanCreateAgentsForCompany(req, companyId);
+      // NPG D-45 (G3-26): adapter environment tests run host commands; board only.
+      if (req.actor.type !== "board") {
+        throw forbidden("Adapter environment tests are restricted to board operators.");
+      }
 
       const requestedBinding = req.body.aiConnection ? aiRuntimeConnectionBindingSchema.parse(req.body.aiConnection) : undefined;
       let aiBinding = requestedBinding?.mode === "router" ? undefined : requestedBinding;
@@ -4420,6 +4425,10 @@ export function agentRoutes(
     const existing = await getAccessibleResource(req, res, svc.getById(id), "Agent not found");
     if (!existing) return;
     await assertCanUpdateAgent(req, existing);
+    // NPG D-45: a config-revision restore changes adapter and environment settings.
+    if (req.actor.type !== "board") {
+      throw forbidden("Agent configuration rollback is restricted to board operators.");
+    }
 
     const revision = await svc.getConfigRevision(id, revisionId);
     if (!revision) {
@@ -4649,6 +4658,10 @@ export function agentRoutes(
     assertNoAgentLocalAdapterHostCommandMutation(req, hireInput.adapterType ?? "process", requestedHireConfig, await callerUsesAiConnectionPool(req, companyId));
     assertNoAgentProcessAdapterMutation(req, hireInput.adapterType ?? "process", Object.keys(requestedHireConfig).length > 0);
     assertExternalInstructionsAdmin(req, { id: hiredAgentId, companyId, name: hireInput.name, adapterConfig: requestedHireConfig });
+    // NPG D-45 (G3-03): an agent may not point a new agent at a chosen environment.
+    if (req.actor.type !== "board" && hireInput.defaultEnvironmentId != null) {
+      throw forbidden("Agent keys cannot choose a hired agent's execution environment (defaultEnvironmentId).");
+    }
 
     if (inheritRuntimeFrom === "caller") {
       if (req.actor.type !== "agent" || !req.actor.agentId) {
@@ -5177,6 +5190,11 @@ export function agentRoutes(
     const existing = await getAccessibleResource(req, res, svc.getById(id), "Agent not found");
     if (!existing) return;
 
+    // NPG D-45: agent permissions and presets are an operator decision.
+    if (req.actor.type !== "board") {
+      throw forbidden("Agent permission changes are restricted to board operators.");
+    }
+
     if (req.actor.type === "agent") {
       const actorAgent = req.actor.agentId ? await svc.getById(req.actor.agentId) : null;
       if (!actorAgent || actorAgent.companyId !== existing.companyId) {
@@ -5679,6 +5697,14 @@ export function agentRoutes(
     const id = req.params.id as string;
     const existing = await getAccessibleResource(req, res, svc.getById(id), "Agent not found");
     if (!existing) return;
+    // NPG D-45 (G3-03): agents may not change any agent's adapter, runtime,
+    // environment, role or permissions, their own included.
+    if (req.actor.type !== "board") {
+      const protectedKeys = collectNpgAgentProtectedPatchKeys(req.body);
+      if (protectedKeys.length > 0) {
+        throw forbidden(`Agent keys cannot change agent configuration (${protectedKeys.join(", ")}).`);
+      }
+    }
     // A budget change is the board-only budget control (PATCH /agents/:id/budgets),
     // so PATCH is never a way around it.
     if (hasOwn(req.body as object, "budgetMonthlyCents") && req.body.budgetMonthlyCents !== existing.budgetMonthlyCents) {

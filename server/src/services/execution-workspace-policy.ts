@@ -7,6 +7,7 @@ import type {
   SharedWorkspaceConcurrency,
 } from "@paperclipai/shared";
 import { asString, parseObject } from "../adapters/utils.js";
+import { npgFilterIssueOverrideAdapterConfig } from "../npg/run-config-guard.js";
 
 export type ParsedExecutionWorkspaceMode = Exclude<ExecutionWorkspaceMode, "inherit" | "reuse_existing">;
 
@@ -408,9 +409,11 @@ export function parseIssueAssigneeAdapterOverrides(
   raw: unknown,
 ): ParsedIssueAssigneeAdapterOverrides | null {
   const parsed = parseObject(raw);
-  const parsedAdapterConfig = Object.fromEntries(
+  // NPG D-45: stored overrides are ignored unless the instance flag allows them,
+  // and security-relevant keys are never honoured.
+  const parsedAdapterConfig = npgFilterIssueOverrideAdapterConfig(Object.fromEntries(
     Object.entries(parseObject(parsed.adapterConfig)).filter(([key]) => key !== "homeMode"),
-  );
+  ));
   const adapterConfig =
     Object.keys(parsedAdapterConfig).length > 0 ? parsedAdapterConfig : null;
   const useProjectWorkspace =

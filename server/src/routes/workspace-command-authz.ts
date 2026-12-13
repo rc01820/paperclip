@@ -1,5 +1,6 @@
 import type { Request } from "express";
 import { forbidden } from "../errors.js";
+import { collectNpgIssueRunConfigPaths } from "../npg/run-config-guard.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -148,6 +149,8 @@ export function collectIssueWorkspaceCommandPaths(input: {
       );
     }
   }
+  // NPG D-45: agents may not set issue adapter overrides or the issue's environment.
+  paths.push(...collectNpgIssueRunConfigPaths(input));
   return paths;
 }
 

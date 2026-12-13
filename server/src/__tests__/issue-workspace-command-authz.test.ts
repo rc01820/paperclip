@@ -318,4 +318,50 @@ describe("issue workspace command authorization", () => {
     expect(res.body.error).toContain("host-executed workspace commands");
     expect(mockIssueService.update).not.toHaveBeenCalled();
   });
+
+  // NPG D-45: agent actors may not set issue run configuration at all.
+  const npgAgentActor = {
+    type: "agent",
+    agentId: "agent-1",
+    companyId: "company-1",
+    source: "agent_key",
+    runId: "run-1",
+  };
+
+  it.each([
+    { name: "cwd", adapterConfig: { cwd: "/var/lib/paperclip" } },
+    { name: "instructionsFilePath", adapterConfig: { instructionsFilePath: "/etc/npg/paperclip.env" } },
+    { name: "model", adapterConfig: { model: "other-model" } },
+  ])("NPG: rejects agent issue creation with an assignee override ($name)", async ({ adapterConfig }) => {
+    const app = await createApp(npgAgentActor);
+    const res = await request(app)
+      .post("/api/companies/company-1/issues")
+      .send({ title: "Override", assigneeAdapterOverrides: { adapterConfig } });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toContain("assigneeAdapterOverrides");
+    expect(mockIssueService.create).not.toHaveBeenCalled();
+  });
+
+  it("NPG: rejects agent issue updates that set an assignee override", async () => {
+    const app = await createApp(npgAgentActor);
+    const res = await request(app)
+      .patch("/api/issues/issue-1")
+      .send({ assigneeAdapterOverrides: { adapterConfig: { cwd: "/var/lib/paperclip" } } });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toContain("assigneeAdapterOverrides");
+    expect(mockIssueService.update).not.toHaveBeenCalled();
+  });
+
+  it("NPG: rejects agent issue creation that selects an execution environment", async () => {
+    const app = await createApp(npgAgentActor);
+    const res = await request(app)
+      .post("/api/companies/company-1/issues")
+      .send({
+        title: "Environment",
+        executionWorkspaceSettings: { environmentId: "11111111-1111-4111-8111-111111111111" },
+      });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toContain("executionWorkspaceSettings.environmentId");
+    expect(mockIssueService.create).not.toHaveBeenCalled();
+  });
 });
